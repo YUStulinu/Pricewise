@@ -34,7 +34,10 @@ jobs:
           [ "$(verdict headphones-genuine)" = "looks genuine" ]
           [ "$(verdict robot-vacuum-raised-then-cut)" = "suspicious" ]
           [ "$(verdict laptop-never-charged)" = "suspicious" ]
-          echo "all three sample verdicts as expected"
+          # A price tracker's export (semicolons, euro signs, timestamps) with the shop's claim given on the command line.
+          $py -I -c "import sys; sys.path.insert(0, '.'); from pricewise_ml.discounts import main; sys.exit(main(['../samples/tv-tracker-export.csv', '--was', '599', '--since', '2026-11-27', '--price', '449']))" > tv.json
+          $py -c "import json; c = json.load(open('tv.json'))['claims'][0]; assert c['verdict'] == 'suspicious' and {f['kind'] for f in c['flags']} == {'above_30_day_low', 'inflate_then_drop'}, c"
+          echo "all four sample verdicts as expected"
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

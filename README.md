@@ -193,15 +193,33 @@ crossed-out price, left empty when the shop showed none. Price-history sites rec
 changes, and `--fill` makes each row hold until the next. Prices may be written `1.299,00` or
 `1,299.00`.
 
+**A price tracker's export works as it is.** The date and price columns are found by their usual
+names (`Date`, `Time`, `Price`, `Amazon`, `New`, `Preis`, `Prix`, ...) or named with
+`--price-column`. Commas, semicolons or tabs, currency signs (`€1.299,00`, `USD 49.99`), dates
+with times or as timestamps, and `DD.MM.YYYY` are all read. `03/04/2026` needs `--date-format dmy`
+or `mdy`. With several readings in a day, the last one counts, and rows with no price (out of stock)
+are skipped and counted. The output's `history.read` says which columns were used.
+
+A tracker records prices, not the shop's claim. Give the discount the shop shows now on the command
+line:
+
+```bash
+python -m pricewise_ml.discounts ../samples/tv-tracker-export.csv --was 599 --since 2026-11-27 --price 449
+```
+
+`--since` is the day the discount started, and `--price`, today's price, is needed when the history
+ends before that day.
+
 The output is JSON. Each discount gets a verdict (`suspicious`, `looks genuine`, or `unchecked`
 when there is too little history before it) and its flags, each with a one-sentence explanation.
-On the three histories in [samples/](samples/):
+On the four histories in [samples/](samples/):
 
 | History | Verdict | Flags |
 |---|---|---|
 | 349, then 279 "was 349" | looks genuine | none |
 | 399, raised to 529 for six weeks, then 399 "was 529" | suspicious | raised, then "cut": legal on paper, since 529 was the 30-day low |
 | 1,199 then 1,149, then 1,099 "was 1,599" | suspicious | never charged; above the 30-day low |
+| A tracker export: 449, raised to 599 on 3 November, then 449 "was 599" from 27 November | suspicious | above the 30-day low; raised, then "cut" |
 
 ## Tests
 

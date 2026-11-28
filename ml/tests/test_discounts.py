@@ -94,13 +94,51 @@ def test_json_history_and_bad_input(tmp_path, capsys):
     f = tmp_path / "h.json"
     f.write_text(json.dumps([{"date": "2026-06-01", "price": "1.299,00"}, {"date": "2026-06-02", "price": "1,199.50", "was": 1299},
                              {"date": "2026-06-03", "price": "1 099,99"}, {"date": "2026-06-04", "price": "999,5"}]))
-    assert [(d.price, d.reference) for d in load(f)] == [(1299.0, None), (1199.5, 1299.0), (1099.99, None), (999.5, None)]
+    assert [(d.price, d.reference) for d in load(f)[0]] == [(1299.0, None), (1199.5, 1299.0), (1099.99, None), (999.5, None)]
 
     bad = tmp_path / "bad.csv"
-    for text, message in [("date,price\n2026-06-01,\n", "no price"),
-                          ("date,price\n01.06.2026,10\n", "not YYYY-MM-DD"),
+    for text, message in [("date,price\n2026-06-01,\n", "the history is empty"),
+                          ("date,price\n2026-13-45,10\n", "is not a date"),
+                          ("date,price\n03/04/2026,10\n", "--date-format"),
+                          ("when,cost\n2026-06-01,10\n", "--price-column"),
                           ("date,price\n2026-06-01,10\n2026-06-01,11\n", "appears twice"),
                           ("date,price\n2026-06-01,-5\n", "above 0")]:
         bad.write_text(text, encoding="utf-8")
         assert main([str(bad)]) == 1
         assert message in capsys.readouterr().err
+
+
+def test_a_price_tracker_export_and_the_shops_claim_today(tmp_path, capsys):
+    """A tracker's export (semicolons, currency signs, several readings a day, out-of-stock gaps)
+    with the discount the shop shows now, given on the command line."""
+    rows = ["Date;Amazon;New"]
+    d = date(2026, 9, 1)
+    while d < date(2026, 11, 20):
+        price = "€399,00" if d < date(2026, 11, 1) else "€529,00"  # raised three weeks before the sale
+        rows.append(f"{d.isoformat()} 08:00:00;{price};€410,00")
+        rows.append(f"{d.isoformat()} 20:00:00;{'' if d.day == 15 else price};")
+        d += timedelta(1)
+    f = tmp_path / "keepa.csv"
+    f.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    series, notes = load(f)
+    assert notes["price_column"] == "amazon" and notes["date_column"] == "date" and notes["skipped_without_price"] == 3
+    assert series[0].price == 399.0 and series[-1].price == 529.0 and len(series) == 80
+
+    assert main([str(f), "--was", "529", "--since", "2026-11-20", "--price", "399"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    flags = {x["kind"] for x in out["claims"][0]["flags"]}
+    assert "above_30_day_low" in flags and out["summary"]["suspicious"] == 1
+
+    # Another shop's column, and day-first dates.
+    g = tmp_path / "sheet.csv"
+    g.write_text("Datum,Shop A,Shop B\n01/09/2026,10,12\n02/09/2026,10,12\n", encoding="utf-8")
+    assert [x.price for x in load(g, "Shop B", "dmy")[0]] == [12.0, 12.0]
+    assert load(g, "Shop B", "dmy")[0][0].day == date(2026, 9, 1)
+    assert main([str(g), "--was", "20"]) == 1 and "go together" in capsys.readouterr().err
+
+
+def test_thousands_and_decimal_marks():
+    from pricewise_ml.discounts import _number
+    for text, value in [("1,299", 1299), ("1.299.000", 1299000), ("12,99", 12.99), ("€1,299.00", 1299), ("1.299,00 lei", 1299),
+                        ("USD 49.99", 49.99), ("999,5", 999.5)]:
+        assert _number(text, "price", "t") == value, text

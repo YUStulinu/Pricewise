@@ -29,10 +29,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
+import re
 import sys
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 
@@ -154,13 +156,21 @@ def inflation(series: list[Day], i: int, lookback: int = 75) -> tuple[date, floa
 # --- the command line ---------------------------------------------------------------------------------
 
 def _number(value, what: str, where: str) -> float | None:
-    if value is None or str(value).strip() == "":
+    if value is None or str(value).strip() in ("", "-", "n/a", "N/A"):
         return None
-    s = str(value).strip().replace(" ", "").replace(" ", "")
+    # Currency signs and codes around the number ("€1,299.00", "1.299,00 lei", "USD 49.99").
+    s = re.sub(r"[^\d.,\-]", "", str(value))
     if "," in s and "." in s:
         # "1.299,00" (European) and "1,299.00" (English): the last mark is the decimal one.
         thousands = "." if s.rfind(",") > s.rfind(".") else ","
         s = s.replace(thousands, "")
+    else:
+        # One kind of mark: several of them, or one before exactly three digits, separate thousands
+        # ("1,299", "1.299.000"); otherwise it is the decimal mark ("12,99").
+        for sep in ",.":
+            parts = s.split(sep)
+            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3):
+                s = s.replace(sep, "")
     s = s.replace(",", ".")
     try:
         x = float(s)
@@ -171,31 +181,94 @@ def _number(value, what: str, where: str) -> float | None:
     return x
 
 
-def load(path: Path) -> list[Day]:
-    """One product's history from CSV (date,price,was) or JSON, sorted by day. A day given twice is
-    an error, since it is unclear which price held."""
+# Column names as price trackers and spreadsheets write them, lower case.
+DATE_COLUMNS = ("date", "day", "time", "timestamp", "datetime", "datum", "data", "fecha", "date/time")
+PRICE_COLUMNS = ("price", "current price", "amazon", "new", "value", "cost", "preis", "prix", "precio", "prezzo", "pret", "preț")
+WAS_COLUMNS = ("was", "was price", "list price", "reference", "reference price", "rrp", "msrp", "old price", "strikethrough")
+DATE_FORMATS = {"iso": None, "dmy": "%d/%m/%Y", "mdy": "%m/%d/%Y"}
+
+
+def _column(names: list[str], wanted: tuple[str, ...], given: str | None, what: str) -> str | None:
+    if given:
+        if given.lower() not in names:
+            raise ValueError(f"no column {given!r}; the columns are {', '.join(names)}")
+        return given.lower()
+    return next((n for n in wanted if n in names), None)
+
+
+def _when(value: str, fmt: str | None, where: str) -> tuple[date, bool]:
+    """The day, and whether the value had a time of day too (several prices a day are then fine)."""
+    s = str(value).strip()
+    try:
+        if fmt:
+            return datetime.strptime(s.split(" ")[0], fmt).date(), " " in s
+        if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", s.split(" ")[0]):  # 20.11.2026
+            return datetime.strptime(s.split(" ")[0], "%d.%m.%Y").date(), " " in s
+        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", s.split(" ")[0]):
+            raise ValueError("ambiguous")
+        if re.fullmatch(r"\d{10}(\.\d+)?|\d{13}", s):  # unix seconds or milliseconds
+            t = float(s) / (1000 if len(s) == 13 else 1)
+            return datetime.fromtimestamp(t, timezone.utc).date(), True
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return d.date(), len(s) > 10
+    except ValueError as e:
+        if str(e) == "ambiguous":
+            raise ValueError(f"{where}: date {s!r} could be day/month or month/day: give --date-format dmy or mdy") from None
+        raise ValueError(f"{where}: date {s!r} is not a date (YYYY-MM-DD, DD.MM.YYYY, a timestamp, or --date-format)") from None
+
+
+def load(path: Path, price_column: str | None = None, date_format: str | None = None) -> tuple[list[Day], dict]:
+    """One product's history, sorted by day, and notes on what was read. Takes a CSV (any of the
+    usual column names, comma, semicolon or tab separated) or a JSON list of objects, as price
+    trackers and spreadsheets export them:
+    - rows with no price (out of stock) are skipped and counted;
+    - with times of day, several prices on one day leave the last one;
+    - a day given twice without a time is an error, since it is unclear which price held."""
     if path.suffix.lower() == ".json":
-        rows = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(rows, list):
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise ValueError(f"{path}: want a JSON list of {{date, price, was}}")
     else:
-        with path.open(encoding="utf-8-sig", newline="") as f:
-            rows = list(csv.DictReader(f))
-    days: dict[date, Day] = {}
+        text = path.read_text(encoding="utf-8-sig")
+        first = text.splitlines()[0] if text else ""
+        delim = max(",;\t", key=first.count) if first else ","
+        rows = list(csv.DictReader(io.StringIO(text, newline=""), delimiter=delim))
+    if not rows:
+        return [], {"rows": 0}
+    names = list(dict.fromkeys(str(k).strip().lower() for r in rows for k in r.keys() if k is not None))  # JSON rows may differ
+    dcol = _column(names, DATE_COLUMNS, None, "date")
+    pcol = _column(names, PRICE_COLUMNS, price_column, "price")
+    wcol = _column(names, WAS_COLUMNS, None, "was")
+    if dcol is None or pcol is None:
+        raise ValueError(f"{path.name}: want a date and a price column (found: {', '.join(names)}); "
+                         "name the price one with --price-column")
+    fmt = DATE_FORMATS[date_format] if date_format else None
+    days: dict[date, tuple[Day, bool]] = {}
+    skipped = 0
     for n, r in enumerate(rows, 1):
         where = f"{path.name} row {n}"
-        r = {str(k).strip().lower(): v for k, v in r.items()}
-        try:
-            day = date.fromisoformat(str(r.get("date", "")).strip())
-        except ValueError:
-            raise ValueError(f"{where}: date {r.get('date')!r} is not YYYY-MM-DD") from None
-        price = _number(r.get("price"), "price", where)
+        r = {str(k).strip().lower(): v for k, v in r.items() if k is not None}
+        day, timed = _when(r.get(dcol, ""), fmt, where)
+        price = _number(r.get(pcol), "price", where)
         if price is None:
-            raise ValueError(f"{where}: no price")
-        if day in days:
+            skipped += 1
+            continue
+        if day in days and not (timed and days[day][1]):
             raise ValueError(f"{where}: {day} appears twice")
-        days[day] = Day(day, price, _number(r.get("was"), "was price", where))
-    return [days[d] for d in sorted(days)]
+        days[day] = (Day(day, price, _number(r.get(wcol), "was price", where) if wcol else None), timed)
+    notes = {"rows": len(rows), "date_column": dcol, "price_column": pcol, "was_column": wcol,
+             "skipped_without_price": skipped}
+    return [days[d][0] for d in sorted(days)], notes
+
+
+def claim(series: list[Day], was: float, since: date, price: float | None = None) -> list[Day]:
+    """The discount the shop shows now: "was" price `was` on every day from `since`. With `price`
+    (today's price) and `since` after the history's last day, that day is added."""
+    if series and since > series[-1].day and price is not None:
+        series = series + [Day(since, price, None)]
+    if not series or since > series[-1].day:
+        raise ValueError(f"--since {since} is after the last day of the history (give --price, today's price)")
+    return [Day(d.day, d.price, was) if d.day >= since else d for d in series]
 
 
 def fill(series: list[Day]) -> list[Day]:
@@ -215,19 +288,32 @@ def fill(series: list[Day]) -> list[Day]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m pricewise_ml.discounts",
                                  description="Checks the discounts in one product's price history.")
-    ap.add_argument("history", type=Path, help="CSV (date,price,was) or JSON list of {date, price, was}")
+    ap.add_argument("history", type=Path,
+                    help="CSV or JSON: a date and a price column (the usual names, or --price-column), and optionally a was column")
     ap.add_argument("--fill", action="store_true", help="each row holds until the next (a history of price changes)")
+    ap.add_argument("--price-column", help="the column with the price (e.g. Amazon, New, or the shop's name)")
+    ap.add_argument("--date-format", choices=["iso", "dmy", "mdy"], help="for dates like 03/04/2026: dmy or mdy")
+    ap.add_argument("--was", type=float, help="the crossed-out price the shop shows now")
+    ap.add_argument("--since", type=date.fromisoformat, help="the day that discount started (YYYY-MM-DD)")
+    ap.add_argument("--price", type=float, help="the discounted price now, when the history ends before --since")
     args = ap.parse_args(argv)
+    if (args.was is None) != (args.since is None):
+        print("error: --was and --since go together", file=sys.stderr)
+        return 1
     try:
-        series = load(args.history)
+        series, notes = load(args.history, args.price_column, args.date_format)
+        if series and args.fill:
+            series = fill(series)
+        if series and args.was is not None:
+            series = claim(series, args.was, args.since, args.price)
+            if args.fill:
+                series = fill(series)
     except (OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     if not series:
         print("error: the history is empty", file=sys.stderr)
         return 1
-    if args.fill:
-        series = fill(series)
     found = check(series)
 
     def plain(c: Claim) -> dict:
@@ -239,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         return d
 
     result = {
-        "history": {"from": series[0].day.isoformat(), "to": series[-1].day.isoformat(), "days": len(series)},
+        "history": {"from": series[0].day.isoformat(), "to": series[-1].day.isoformat(), "days": len(series), "read": notes},
         "claims": [plain(c) for c in found],
         "summary": {"claims": len(found), "suspicious": sum(bool(c.flags) for c in found),
                     "unchecked": sum(not c.checked and not c.flags for c in found)},
