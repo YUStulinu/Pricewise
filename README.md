@@ -177,13 +177,39 @@ The other pages of the dashboard:
 
 ![Suspicious discounts](docs/discounts.png)
 
+### Checking one discount, from an AI agent or by hand
+
+The fake-discount detector also runs on its own, on one product's price history, with Python's
+standard library and nothing else: no database, no collector, no model. The
+[Pricewise skill on Agensi](https://agensi.io/skills/fake-discount-checker-eu-30-day-price-rule)
+gives it to an AI agent:
+
+```bash
+cd ml && python -m pricewise_ml.discounts ../samples/robot-vacuum-raised-then-cut.csv --fill
+```
+
+The history is a CSV with the columns `date,price,was`, or a JSON list of the same. `was` is the
+crossed-out price, left empty when the shop showed none. Price-history sites record a price by its
+changes, and `--fill` makes each row hold until the next. Prices may be written `1.299,00` or
+`1,299.00`.
+
+The output is JSON. Each discount gets a verdict (`suspicious`, `looks genuine`, or `unchecked`
+when there is too little history before it) and its flags, each with a one-sentence explanation.
+On the three histories in [samples/](samples/):
+
+| History | Verdict | Flags |
+|---|---|---|
+| 349, then 279 "was 349" | looks genuine | none |
+| 399, raised to 529 for six weeks, then 399 "was 529" | suspicious | raised, then "cut": legal on paper, since 529 was the 30-day low |
+| 1,199 then 1,149, then 1,099 "was 1,599" | suspicious | never charged; above the 30-day low |
+
 ## Tests
 
 | Part | Tests | What they cover |
 |---|---|---|
 | Go | 15 | robots.txt parsing and caching; the token bucket; JSON-LD in five markup variants; whole crawls of simulated shops (politeness, recovery from 429, the closed shop) |
 | Rust | 7 | the shared rule cases; HNSW recall against exact search; grouping; vetoes |
-| Python | 35 | the shared rule cases; the detector's patterns; missing days; too little history |
+| Python | 38 | the shared rule cases; the detector's patterns; missing days; too little history; its command line (a history of price changes, CSV and JSON, both number formats, bad input) |
 | TypeScript | 5 | chart geometry |
 
 CI also runs an **integration job** against a real TimescaleDB service container. It loads the schema, serves made-up products from the shop simulator, replays 120 days with the collector, and runs the detector. It then checks that:

@@ -10,3 +10,6 @@ dashboard/.next/
 dashboard/next-env.d.ts
 dashboard/tsconfig.tsbuildinfo
 matcher/target/
+
+# Local skill and listing files (not published here)
+/dist/

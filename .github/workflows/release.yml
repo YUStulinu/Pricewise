@@ -1,0 +1,41 @@
+name: Release
+
+# Push a tag like v0.1.0: the tested source is packed into one archive and attached to a GitHub
+# release. Before it is published, the archive is unpacked outside the repository and the discount
+# checker is run the way an AI agent runs it, with Python's standard library only, on the sample
+# histories: each must get its expected verdict.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: The detector's tests (standard library and pytest only)
+        working-directory: ml
+        run: pip install pytest==9.2.0 && python -m pytest -q tests/test_discounts.py
+      - name: Package
+        run: git archive --format=zip --prefix="pricewise-${GITHUB_REF_NAME}/" -o "pricewise-${GITHUB_REF_NAME}.zip" HEAD
+      - name: Check the archive from outside the repository, with no packages installed
+        run: |
+          name="pricewise-${GITHUB_REF_NAME}"
+          cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE/$name.zip" && cd "$name/ml"
+          python -m venv /tmp/bare && py=/tmp/bare/bin/python
+          verdict() { $py -I -c "import sys; sys.path.insert(0, '.'); from pricewise_ml.discounts import main; sys.exit(main(['../samples/$1.csv', '--fill']))" \
+            | $py -c "import json, sys; print(json.load(sys.stdin)['claims'][0]['verdict'])"; }
+          [ "$(verdict headphones-genuine)" = "looks genuine" ]
+          [ "$(verdict robot-vacuum-raised-then-cut)" = "suspicious" ]
+          [ "$(verdict laptop-never-charged)" = "suspicious" ]
+          echo "all three sample verdicts as expected"
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: pricewise-*.zip
