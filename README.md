@@ -1,6 +1,6 @@
 # Pricewise
 
-> **Use it from your AI agent.** The [Fake Discount Checker: EU 30-Day Price Rule](https://agensi.io/skills/fake-discount-checker-eu-30-day-price-rule) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you.
+> **Use it from your AI agent.** The [Fake Discount Checker: EU 30-Day Price Rule](https://agensi.io/skills/fake-discount-checker-eu-30-day-price-rule) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. Also on [Payhip](https://payhip.com/b/a21fE) and [Gumroad](https://iustinprodan.gumroad.com/l/poarnr).
 
 Pricewise tracks what the same product costs in different shops. It does four things:
 
