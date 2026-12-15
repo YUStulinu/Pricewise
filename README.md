@@ -1,8 +1,8 @@
 # Pricewise
 
-> **Use it from your AI agent.** The [Fake Discount Checker: EU 30-Day Price Rule](https://agensi.io/skills/fake-discount-checker-eu-30-day-price-rule) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. Also on [Payhip](https://payhip.com/b/a21fE) and [Gumroad](https://iustinprodan.gumroad.com/l/poarnr).
+> **Use it from your AI agent.** The [Fake Discount Checker: EU 30-Day Price Rule](https://agensi.io/skills/fake-discount-checker-eu-30-day-price-rule) skill on Agensi teaches Claude Code, Codex, Cursor and other agents to run it for you. Also on [Payhip](https://payhip.com/b/a21fE), [Gumroad](https://iustinprodan.gumroad.com/l/poarnr) and [AgentAlley](https://agentalley.io/item/?slug=pricewise-is-this-discount-real-eu-30-day-rule).
 
-> **Try it free first.** [Pricewise Lite](https://agensi.io/skills/free-fake-discount-checker-is-this-sale-real) is a free, instructions-only version: paste your input and your agent does the core job, nothing to install. Also on [Payhip](https://payhip.com/b/OJ1r8) and [Gumroad](https://iustinprodan.gumroad.com/l/pricewise-lite).
+> **Try it free first.** [Pricewise Lite](https://agensi.io/skills/free-fake-discount-checker-is-this-sale-real) is a free, instructions-only version: paste your input and your agent does the core job, nothing to install. Also on [Payhip](https://payhip.com/b/OJ1r8), [Gumroad](https://iustinprodan.gumroad.com/l/pricewise-lite) and [AgentAlley](https://agentalley.io/item/?slug=pricewise-lite-free-is-this-discount-real).
 
 Pricewise tracks what the same product costs in different shops. It does four things:
 
