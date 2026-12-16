@@ -7,6 +7,12 @@
 # training script, pinned to a revision) with `python -m pricewise_ml.embed train`.
 #   scripts/fetch-data.sh [--llm]
 set -euo pipefail
+# Git Bash on some Windows images has no unzip; Windows' own tar.exe (bsdtar) reads zip files.
+# shortcut: the fallback handles only "unzip -qo ZIP [-d DIR]", the only form used here.
+command -v unzip >/dev/null 2>&1 || unzip() {
+  local z="$2" d="${4:-.}"; mkdir -p "$d"
+  "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$z")" -C "$(cygpath -w "$d")"
+}
 root="$(cd "$(dirname "$0")/.." && pwd)"
 llm=0
 for a in "$@"; do
