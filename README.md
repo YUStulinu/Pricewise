@@ -225,6 +225,10 @@ On the four histories in [samples/](samples/):
 | 1,199 then 1,149, then 1,099 "was 1,599" | suspicious | never charged; above the 30-day low |
 | A tracker export: 449, raised to 599 on 3 November, then 449 "was 599" from 27 November | suspicious | above the 30-day low; raised, then "cut" |
 
+The skill builds on this detector and needs only Python. It also keeps a price diary, shows the
+true percent next to the claimed one, draws the price line with the 30 days before the sale, adds
+shipping when it compares shops, and writes a letter to the shop with the prices and dates.
+
 ## Tests
 
 | Part | Tests | What they cover |
