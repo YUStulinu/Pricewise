@@ -254,3 +254,7 @@ CI also runs an **integration job** against a real TimescaleDB service container
 | Qwen2.5-7B-Instruct | Apache 2.0 |
 | llama.cpp | MIT |
 | TimescaleDB image | Includes features under the Timescale License; continuous aggregates are among them |
+
+---
+
+[Commit history](https://github.com/YUStulinu/Pricewise/commits/main/) · [Contributors](https://github.com/YUStulinu/Pricewise/graphs/contributors)
